@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>Amy — connect a bank</title>
+<style>body{font:17px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:12vh auto;padding:0 20px;color:#222}
+a,button{color:#0f766e}button{font:inherit;padding:.4em .9em;border:1px solid #0f766e;border-radius:6px;background:#fff;cursor:pointer}
+.muted{color:#666;font-size:15px}</style></head>
+<body>
+<h1 id="t">Connect a bank to Amy</h1>
+<p id="m">Opening Plaid…</p>
+<p id="f" class="muted" hidden>If a “can't connect” page appears, you're probably not on your home Wi-Fi. Come back
+to this page and <button id="c" type="button">copy the result</button>, then paste it into your chat with Amy.
+It works once, within 30 minutes.</p>
+<button id="again" type="button" hidden>Open Plaid again</button>
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+(function () {
+  var t = document.getElementById("t"), m = document.getElementById("m");
+  var KEY = "amy-plaid-link";
+  var h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  var oauth = q.get("oauth_state_id");
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  var token = h.get("t") || saved.t || "", state = h.get("s") || saved.s || "";
+  if (h.get("t")) {                              // keep for the bank's sign-in round trip (Chase etc.), then hide
+    localStorage.setItem(KEY, JSON.stringify({ t: token, s: state }));
+    history.replaceState(null, "", location.pathname);
+  }
+  var part = state.split(".")[1] || "", lan = "";
+  try { lan = atob(part.replace(/-/g, "+").replace(/_/g, "/")); } catch (e) {}
+  // only ever forward to a home-network address (never anywhere else)
+  var ok = /^http:\/\/(10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|[a-z0-9-]+\.local)(:\d{2,5})?$/.test(lan);
+  if (!token || !ok) { t.textContent = "Not connected"; m.textContent = "This page needs a link from Amy. Ask Amy to “connect my bank”."; return; }
+  function forward(qs) {
+    localStorage.removeItem(KEY);
+    var url = lan + "/plaid/callback?" + qs;
+    t.textContent = "Connecting to Amy…"; m.textContent = "Sending the bank connection to Amy on your home network.";
+    document.getElementById("f").hidden = false;
+    document.getElementById("c").onclick = function () {
+      navigator.clipboard.writeText(url).then(function () { document.getElementById("c").textContent = "copied"; });
+    };
+    setTimeout(function () { location.assign(url); }, 700);
+  }
+  var cfg = {
+    token: token,
+    onSuccess: function (publicToken) {
+      forward("state=" + encodeURIComponent(state) + "&public_token=" + encodeURIComponent(publicToken));
+    },
+    onExit: function (err) {
+      t.textContent = "Not connected";
+      m.textContent = err ? "The bank connection didn't finish (" + (err.display_message || err.error_message || err.error_code) + ")." : "You closed Plaid before finishing.";
+      var b = document.getElementById("again"); b.hidden = false; b.onclick = function () { location.reload(); };
+    }
+  };
+  if (oauth) cfg.receivedRedirectUri = location.href;
+  m.textContent = oauth ? "Finishing your bank's sign-in…" : "Plaid will ask you to pick your bank and sign in.";
+  Plaid.create(cfg).open();
+})();
+</script>
+</body></html>
